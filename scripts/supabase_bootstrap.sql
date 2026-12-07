@@ -26,3 +26,12 @@ create extension if not exists postgis;
 --    implementa en una migración posterior):
 --    - anon key  → solo vistas de solo lectura (routes_public, ...) vía RLS
 --    - service role key → SOLO el crawler/CI, nunca en el navegador
+
+-- 5. Lint de Supabase "RLS Disabled in Public": spatial_ref_sys es una tabla
+--    de referencia de PostGIS (no datos propios). RLS activo sin policies =
+--    PostgREST deja de exponerla; el rol postgres no se ve afectado.
+--    Idempotente.
+alter table if exists public.spatial_ref_sys enable row level security;
+
+-- 6. Verificación del lint:
+--    select relrowsecurity from pg_class where oid = 'public.spatial_ref_sys'::regclass;  -- t
