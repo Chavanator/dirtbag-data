@@ -1,0 +1,31 @@
+name: DirtBag Crawl El Salto
+
+on:
+  workflow_dispatch:      # permite ejecutarlo a petición desde la UI
+    inputs:
+      source:
+        description: 'Fuente de escalada'
+        required: true
+        default: 'thecrag'
+      zone:
+        description: 'Zona a crawlear'
+        required: true
+        default: 'el-salto'
+      limit:
+        description: 'Límites de rutas a procesar'
+        required: false
+        default: '20'
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with: { python-version: "3.12", enable-cache: true }
+      - run: uv sync --frozen
+      - run: uv run alembic upgrade head
+      - run: |
+          echo "🛰 Iniciando crawl de ${{ github.event.inputs.zone }} desde ${{ github.event.inputs.source }}"
+          uv run dirtbag crawl "${{ github.event.inputs.zone }}" --source "${{ github.event.inputs.source }}" --limit ${{ github.event.inputs.limit || '20' }}
+      - run: uv run dirtbag status
