@@ -20,8 +20,8 @@ jobs:
   crawl:
     runs-on: ubuntu-latest
     env:
-      # Usar el secret de Supabase en lugar de localhost
-      DIRTBAG_DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+      # Pooler Supabase (IPv4) — evita el error "Network is unreachable" de los runners de GitHub Actions
+      DIRTBAG_DATABASE_URL: postgresql+psycopg://postgres.dogynptuumjucimkrdck:kernelprueba23@aws-2-us-east-1.pooler.supabase.com:6543/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
