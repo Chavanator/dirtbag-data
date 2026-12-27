@@ -14,7 +14,7 @@ on:
       limit:
         description: 'Límites de rutas a procesar'
         required: false
-        default: '20'
+        default: '50'
 
 jobs:
   crawl:
