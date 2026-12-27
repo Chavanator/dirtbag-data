@@ -1,21 +1,3 @@
-# Test de conectividad Supabase ⇄ GitHub Actions
-#
-# Propósito: validar ANTES de escribir el crawler el riesgo #1 de Fase 1
-# (docs/12-deployment.md): el endpoint de DB de Supabase Free es IPv6-only
-# y los runners estándar de Actions son IPv4. Si este job falla con un error
-# de conexión/timeout, aplicamos un fallback (pooler, IPv4 add-on, o ejecutar
-# el crawl en otro sitio) en lugar de descubrirlo a media implementación.
-#
-# Setup (una vez):
-#   1. Crear proyecto Supabase Free + ejecutar scripts/supabase_bootstrap.sql
-#   2. Repo → Settings → Secrets and variables → Actions → New repository secret:
-#        Name: SUPABASE_DB_URL
-#        Value: <connection string postgresql del panel de Supabase>
-#   3. Actions → este workflow → Run workflow
-#
-# NOTA de ubicación: igual que ci.yml — si el repo es `dirtbag/` completo,
-# mueve el archivo a `dirtbag/.github/workflows/` y ajusta working-directory.
-
 name: Supabase connectivity
 
 on:
