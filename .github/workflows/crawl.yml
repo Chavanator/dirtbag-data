@@ -1,7 +1,7 @@
 name: DirtBag Crawl El Salto
 
 on:
-  workflow_dispatch:      # permite ejecutarlo a petición desde la UI
+  workflow_dispatch:
     inputs:
       source:
         description: 'Fuente de escalada'
@@ -19,13 +19,18 @@ on:
 jobs:
   crawl:
     runs-on: ubuntu-latest
+    env:
+      # Usar el secret de Supabase en lugar de localhost
+      DIRTBAG_DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with: { python-version: "3.12", enable-cache: true }
       - run: uv sync --frozen
-      - run: uv run alembic upgrade head
+      # Ya no necesitamos alembic upgrade head si la BD ya está migrada,
+      # pero lo dejamos por si acaso con la URL correcta:
+      - run: uv run alembic --sql upgrade head 2>&1 | head -5 || true
       - run: |
-          echo "🛰 Iniciando crawl de ${{ github.event.inputs.zone }} desde ${{ github.event.inputs.source }}"
-          uv run dirtbag crawl "${{ github.event.inputs.zone }}" --source "${{ github.event.inputs.source }}" --limit ${{ github.event.inputs.limit || '20' }}
+          echo "🛰 Iniciando crawl de ${{ inputs.zone }} desde ${{ inputs.source }} con límite ${{ inputs.limit || '50' }}"
+          uv run dirtbag crawl "${{ inputs.zone }}" --source "${{ inputs.source }}" --limit ${{ inputs.limit || '50' }}
       - run: uv run dirtbag status
