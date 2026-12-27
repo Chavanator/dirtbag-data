@@ -122,7 +122,7 @@ def parse_area_page(html: str, url: str) -> AreaPage:
                 url=urljoin(url, href),
                 name=name,
                 grade_value=grade_value,
-                grade_system=system,
+                grade_system=detect_system(grade_value) or None,
                 discipline=discipline,
                 area_path=area_path,
             )
