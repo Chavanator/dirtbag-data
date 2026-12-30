@@ -18,6 +18,12 @@ def test_env_database_override(monkeypatch):
     assert settings.database.url == "postgresql+psycopg://u:p@db:5432/prod"
 
 
+def test_env_database_url_normalizes_postgres_scheme(monkeypatch):
+    monkeypatch.setenv("DIRTBAG_DATABASE_URL", "postgresql://u:p@localhost:5433/prod")
+    settings = load_settings("configs/development.yaml")
+    assert settings.database.url == "postgresql+psycopg://u:p@localhost:5433/prod"
+
+
 def test_env_expansion_with_default(monkeypatch, tmp_path):
     cfg = tmp_path / "cfg.yaml"
     cfg.write_text(

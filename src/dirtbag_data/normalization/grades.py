@@ -100,9 +100,9 @@ _V_TO_FONT: dict[str, str] = {
 }
 _FONT_TO_V: dict[str, str] = {v: k for k, v in _V_TO_FONT.items()}
 
-_YDS_RE = re.compile(r"^5\.\d{1,2}[a-d]?$", re.IGNORECASE)
-_V_RE = re.compile(r"^V\d{1,2}$", re.IGNORECASE)
-_FRENCH_RE = re.compile(r"^([3-9])[abc]\+?$", re.IGNORECASE)
+_YDS_RE = re.compile(r"^5\.\d{1,2}[a-d]?(?:/[a-d])?$", re.IGNORECASE)
+_V_RE = re.compile(r"^V\d{1,2}(?:/\d{1,2})?$", re.IGNORECASE)
+_FRENCH_RE = re.compile(r"^([3-9])[abc]\+?(?:/[abc]\+?)?$", re.IGNORECASE)
 _FONT_NUMERIC_RE = re.compile(r"^[1-5]\+?$")
 _FONT_LETTER_RE = re.compile(r"^(10|[6-9])[abc]\+?$", re.IGNORECASE)
 _ROMAN_RE = re.compile(r"^(?P<roman>[IVXLCDM]+)(?P<mod>[+-]?)$", re.IGNORECASE)

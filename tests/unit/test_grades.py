@@ -18,7 +18,10 @@ class TestDetectSystem:
             ("5.11a", GradeSystem.YDS),
             ("5.10D", GradeSystem.YDS),
             ("5.6", GradeSystem.YDS),
+            ("5.14a/b", GradeSystem.YDS),
             ("6c+", GradeSystem.FRENCH),
+            ("7a+/b", GradeSystem.FRENCH),
+            ("V5/6", GradeSystem.V_SCALE),
             ("8a", GradeSystem.FRENCH),
             ("V5", GradeSystem.V_SCALE),
             ("v12", GradeSystem.V_SCALE),
@@ -49,6 +52,11 @@ class TestNormalize:
 
     def test_yds_lowercased(self):
         assert normalize_grade("5.10D").normalized == "5.10d"
+
+    def test_yds_range_preserved(self):
+        record = normalize_grade("5.14A/B")
+        assert record.system is GradeSystem.YDS
+        assert record.normalized == "5.14a/b"
 
     def test_v_scale_uppercased(self):
         assert normalize_grade("v7").normalized == "V7"

@@ -1,5 +1,15 @@
 name: DirtBag Crawl El Salto
 
+# Crawl manual de una zona. Usa el Transaction pooler de Supabase (IPv4,
+# puerto 6543) a través del secret SUPABASE_DB_URL. Aplica migraciones antes
+# del crawl para que el esquema exista en bases nuevas.
+#
+# Setup:
+#   Repo -> Settings -> Secrets and variables -> Actions -> New repository secret
+#   Name:  SUPABASE_DB_URL
+#   Value: postgresql://postgres.<ref>:<password>@aws-...pooler.supabase.com:6543/postgres
+#          (password con caracteres especiales percent-encoded)
+
 on:
   workflow_dispatch:
     inputs:
@@ -7,30 +17,72 @@ on:
         description: 'Fuente de escalada'
         required: true
         default: 'thecrag'
+        type: string
       zone:
         description: 'Zona a crawlear'
         required: true
         default: 'el-salto'
+        type: string
       limit:
-        description: 'Límites de rutas a procesar'
+        description: 'Límite de rutas a procesar'
         required: false
         default: '50'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dirtbag-crawl
+  cancel-in-progress: false
 
 jobs:
   crawl:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
-      # Pooler Supabase (IPv4) — evita el error "Network is unreachable" de los runners de GitHub Actions
-      DIRTBAG_DATABASE_URL: postgresql+psycopg://postgres.dogynptuumjucimkrdck:kernelprueba23@aws-2-us-east-1.pooler.supabase.com:6543/postgres
+      DIRTBAG_DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
+      - name: Check SUPABASE_DB_URL secret
+        run: |
+          if [ -z "$DIRTBAG_DATABASE_URL" ]; then
+            echo "::error::Secret SUPABASE_DB_URL no definido. Configúralo con la URI del Transaction pooler de Supabase (puerto 6543)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with: { python-version: "3.12", enable-cache: true }
-      - run: uv sync --frozen
-      # Ya no necesitamos alembic upgrade head si la BD ya está migrada,
-      # pero lo dejamos por si acaso con la URL correcta:
-      - run: uv run alembic --sql upgrade head 2>&1 | head -5 || true
-      - run: |
-          echo "🛰 Iniciando crawl de ${{ inputs.zone }} desde ${{ inputs.source }} con límite ${{ inputs.limit || '50' }}"
-          uv run dirtbag crawl "${{ inputs.zone }}" --source "${{ inputs.source }}" --limit ${{ inputs.limit || '50' }}
-      - run: uv run dirtbag status
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Apply database migrations
+        run: uv run alembic upgrade head
+
+      - name: Seed El Salto geography
+        if: ${{ inputs.zone == 'el-salto' }}
+        run: uv run dirtbag seed-geo --config configs/production.yaml
+
+      - name: Crawl
+        env:
+          CRAWL_SOURCE: ${{ inputs.source }}
+          CRAWL_ZONE: ${{ inputs.zone }}
+          CRAWL_LIMIT: ${{ inputs.limit || '50' }}
+        run: |
+          if ! [[ "$CRAWL_LIMIT" =~ ^[0-9]+$ ]]; then
+            echo "::error::limit debe ser un número entero positivo"
+            exit 1
+          fi
+          echo "🛰 Iniciando crawl de ${CRAWL_ZONE} desde ${CRAWL_SOURCE} con límite ${CRAWL_LIMIT}"
+          uv run dirtbag crawl "$CRAWL_ZONE" \
+            --source "$CRAWL_SOURCE" \
+            --limit "$CRAWL_LIMIT" \
+            --config configs/production.yaml
+
+      - name: Show status
+        run: uv run dirtbag status --config configs/production.yaml

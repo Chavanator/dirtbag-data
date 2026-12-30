@@ -1,0 +1,63 @@
+"""Reconciliation package (Phase 6/10): entity resolution + canonical route generation."""
+
+from dirtbag_data.reconciliation.canonical import (
+    CanonicalRoute,
+    persist_canonical_route,
+    reconcile_group,
+    run_reconciliation,
+    select_canonical_from_group,
+)
+from dirtbag_data.reconciliation.history import (
+    create_history_tables,
+    get_field_history_summary,
+    get_route_history,
+    record_alternative_names_change,
+    record_generic_field_change,
+    record_grade_change,
+    record_length_change,
+    record_name_change,
+    record_status_change,
+)
+from dirtbag_data.reconciliation.matching import (
+    AUTO_MERGE_THRESHOLD,
+    REVIEW_THRESHOLD,
+    MatchCandidate,
+    MatchGroup,
+    cluster_observations,
+    find_candidates_for_observation,
+    get_review_queue,
+    grade_match,
+    length_match,
+    name_similarity,
+    normalize_name,
+    score_candidate,
+)
+
+__all__ = [
+    "AUTO_MERGE_THRESHOLD",
+    "REVIEW_THRESHOLD",
+    "CanonicalRoute",
+    "MatchCandidate",
+    "MatchGroup",
+    "cluster_observations",
+    "create_history_tables",
+    "find_candidates_for_observation",
+    "get_field_history_summary",
+    "get_review_queue",
+    "get_route_history",
+    "grade_match",
+    "length_match",
+    "name_similarity",
+    "normalize_name",
+    "persist_canonical_route",
+    "reconcile_group",
+    "record_alternative_names_change",
+    "record_generic_field_change",
+    "record_grade_change",
+    "record_length_change",
+    "record_name_change",
+    "record_status_change",
+    "run_reconciliation",
+    "score_candidate",
+    "select_canonical_from_group",
+]

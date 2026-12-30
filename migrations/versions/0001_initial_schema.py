@@ -36,6 +36,11 @@ _CRAWL_CHECK = "status IN ('pending', 'running', 'completed', 'failed', 'partial
 
 
 def upgrade() -> None:
+    # PostGIS es requerido por las columnas geometry(Point, 4326) y los
+    # índices GIST. Idempotente para que `alembic upgrade head` sea suficiente
+    # también en una base Supabase recién creada.
+    op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+
     op.create_table(
         "countries",
         sa.Column("id", _UUID, primary_key=True, server_default=sa.text("gen_random_uuid()")),

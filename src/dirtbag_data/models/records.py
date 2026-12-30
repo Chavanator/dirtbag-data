@@ -14,7 +14,7 @@ class RouteLink(BaseModel):
     url: str
     name: str
     grade_value: str
-    grade_system: GradeSystem
+    grade_system: GradeSystem | None = None
     discipline: str | None = None
     area_path: list[str] = Field(default_factory=list)
 
@@ -43,7 +43,7 @@ class ParsedRoute(BaseModel):
     source_url: str
     name: str
     grade_value: str
-    grade_system: GradeSystem
+    grade_system: GradeSystem | None = None
     discipline: str | None = None
     length_raw: str | None = None
     length_m: float | None = None
@@ -54,6 +54,8 @@ class ParsedRoute(BaseModel):
 
     def fill_missing(self, link: RouteLink) -> None:
         """Completa huecos de la ficha con los datos de la fila del área."""
+        if self.grade_system is None:
+            self.grade_system = link.grade_system
         if not self.discipline:
             self.discipline = link.discipline
         if not self.area_path:

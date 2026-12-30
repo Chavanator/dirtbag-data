@@ -19,6 +19,8 @@ import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
+from dirtbag_data.storage.db import normalize_database_url
+
 _ENV_PATTERN = re.compile(r"\$\{(?P<name>[A-Z0-9_]+)(?::-(?P<default>[^}]*))?\}")
 
 
@@ -39,6 +41,7 @@ class HttpConfig(BaseModel):
 
 class SourceConfig(BaseModel):
     enabled: bool = False
+    live_crawl_enabled: bool = False
     base_url: str
     seeds: dict[str, str] = Field(default_factory=dict)
 
@@ -99,4 +102,5 @@ def load_settings(path: str | Path | None = None) -> Settings:
     if raw_path := os.environ.get("DIRTBAG_RAW_STORAGE_PATH"):
         settings.storage.raw_path = Path(raw_path)
 
+    settings.database.url = normalize_database_url(settings.database.url)
     return settings

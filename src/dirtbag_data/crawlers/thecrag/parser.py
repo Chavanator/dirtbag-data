@@ -115,14 +115,13 @@ def parse_area_page(html: str, url: str) -> AreaPage:
         name = _clean_text(inner)
         if not name:
             continue
-        system = detect_system(grade_value)
         routes.append(
             RouteLink(
                 source_entity_id=route_id_m.group(1),
                 url=urljoin(url, href),
                 name=name,
                 grade_value=grade_value,
-                grade_system=detect_system(grade_value) or None,
+                grade_system=detect_system(grade_value, discipline),
                 discipline=discipline,
                 area_path=area_path,
             )
@@ -176,6 +175,7 @@ def parse_route_page(html: str, url: str) -> ParsedRoute:
         raise ValueError(f"no grade found: {url}")
     hint, grade_raw = grade_m.groups()
     grade_value = grade_raw.strip()
+    system: GradeSystem | None
     if hint:
         system = _US_GRADE_HINTS.get(hint.strip().upper()) or detect_system(grade_value)
     else:

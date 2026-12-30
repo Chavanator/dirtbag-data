@@ -59,6 +59,30 @@ def test_leaf_area_partial_rows():
     assert page.child_areas == []
 
 
+def test_area_supports_multigrade_and_unknown_grade():
+    html = """
+    <table>
+      <tr title="1 ascent - El Salto">
+        <td class="g">5.14a/b</td>
+        <td class="rt"><span class="route"><a href="/en/climbing/mexico/el-salto/route/123">Ruta multigrado</a></span></td>
+        <td class="s sport"></td>
+      </tr>
+      <tr title="1 ascent - El Salto">
+        <td class="g">A2</td>
+        <td class="rt"><span class="route"><a href="/en/climbing/mexico/el-salto/route/124">Ruta aid</a></span></td>
+        <td class="s aid"></td>
+      </tr>
+    </table>
+    """
+    page = parse_area_page(html, "https://www.thecrag.com/en/climbing/mexico/el-salto")
+    assert len(page.routes) == 2
+    assert page.routes[0].grade_value == "5.14a/b"
+    assert page.routes[0].grade_system is GradeSystem.YDS
+    # Un grado no reconocido conserva el valor original sin romper el crawl.
+    assert page.routes[1].grade_value == "A2"
+    assert page.routes[1].grade_system is None
+
+
 def test_route_page_full_ficha():
     url = "https://www.thecrag.com/en/climbing/mexico/el-salto/route/11939401"
     route = parse_route_page(load_fixture("route_11939401.html"), url)

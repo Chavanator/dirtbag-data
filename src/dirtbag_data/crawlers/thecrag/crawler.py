@@ -23,6 +23,7 @@ from dirtbag_data.crawlers.http import PoliteClient, PoliteHttpError
 from dirtbag_data.crawlers.thecrag.parser import parse_area_page, parse_route_page
 from dirtbag_data.models.records import ParsedRoute, RouteLink
 from dirtbag_data.pipeline.change_detection import content_hash
+from dirtbag_data.storage.db import create_db_engine
 from dirtbag_data.storage.observations import (
     ObservationInput,
     ensure_source,
@@ -77,7 +78,7 @@ def _observation_from(route: ParsedRoute, raw_key: str, observed_at: datetime) -
         content_hash=content_hash(
             name=route.name,
             grade_value=grade,
-            grade_system=route.grade_system.value,
+            grade_system=route.grade_system.value if route.grade_system else None,
             length_m=route.length_m,
             latitude=route.latitude,
             longitude=route.longitude,
@@ -109,83 +110,87 @@ async def crawl_area_tree(
         client.rate_limit_seconds = rate_limit_seconds
 
     engine = None
+    source_id: str | None = None
     started_at = datetime.now(UTC)
     try:
-        conn_cm = None
         if not dry_run:
-            from sqlalchemy import create_engine
+            engine = create_db_engine(settings.database.url)
+            source_cfg = settings.crawlers.sources.get(SOURCE_NAME)
+            base_url = source_cfg.base_url if source_cfg else "https://www.thecrag.com"
+            # Transacción corta: el crawl HTTP puede tardar minutos y el pooler
+            # de Supabase no debe mantener una transacción abierta mientras tanto.
+            with engine.begin() as conn:
+                source_id = ensure_source(conn, name=SOURCE_NAME, base_url=base_url)
 
-            engine = create_engine(settings.database.url)
-            conn_cm = engine.begin()
-
-        with conn_cm if conn_cm is not None else _NullContext() as conn:
-            source_id = None
-            if conn is not None:
-                source_id = ensure_source(
-                    conn,
-                    name=SOURCE_NAME,
-                    base_url=settings.crawlers.sources.get(
-                        SOURCE_NAME
-                    ).base_url
-                    if SOURCE_NAME in settings.crawlers.sources
-                    else "https://www.thecrag.com",
-                )
-
-            # --- fase 1: BFS del árbol de áreas ---
-            area_queue: deque[str] = deque([seed_url])
-            visited_areas: set[str] = set()
-            route_links: dict[str, RouteLink] = {}
-            while area_queue:
-                area_url = area_queue.popleft()
-                if area_url in visited_areas:
-                    continue
-                visited_areas.add(area_url)
-                try:
-                    html = await client.get_text(area_url)
-                except PoliteHttpError as exc:
-                    summary.errors += 1
-                    summary.error_messages.append(str(exc))
-                    logger.warning("area failed: %s", exc)
-                    continue
-                storage.save(SOURCE_NAME, area_url, html)
+        # --- fase 1: BFS del árbol de áreas ---
+        area_queue: deque[str] = deque([seed_url])
+        visited_areas: set[str] = set()
+        route_links: dict[str, RouteLink] = {}
+        while area_queue:
+            area_url = area_queue.popleft()
+            if area_url in visited_areas:
+                continue
+            visited_areas.add(area_url)
+            try:
+                html = await client.get_text(area_url)
+            except PoliteHttpError as exc:
+                summary.errors += 1
+                summary.error_messages.append(str(exc))
+                logger.warning("area failed: %s", exc)
+                continue
+            storage.save(SOURCE_NAME, area_url, html)
+            try:
                 page = parse_area_page(html, area_url)
-                summary.areas += 1
-                for child in page.child_areas:
-                    if child.url not in visited_areas:
-                        area_queue.append(child.url)
-                for link in page.routes:
-                    route_links.setdefault(link.source_entity_id, link)
-                if limit is not None and len(route_links) >= limit:
-                    break
+            except Exception as exc:
+                summary.errors += 1
+                summary.error_messages.append(f"parse {area_url}: {exc}")
+                logger.warning("area parse failed: %s", exc)
+                continue
+            summary.areas += 1
+            for child in page.child_areas:
+                if child.url not in visited_areas:
+                    area_queue.append(child.url)
+            for link in page.routes:
+                route_links.setdefault(link.source_entity_id, link)
+            if limit is not None and len(route_links) >= limit:
+                break
 
-            summary.route_links = len(route_links)
+        summary.route_links = len(route_links)
 
-            # --- fase 2: fichas de ruta ---
-            written = 0
-            for link in route_links.values():
-                if limit is not None and summary.route_pages >= limit:
-                    break
-                try:
-                    html = await client.get_text(link.url)
-                except PoliteHttpError as exc:
-                    summary.errors += 1
-                    summary.error_messages.append(str(exc))
-                    logger.warning("route failed: %s", exc)
-                    continue
-                raw_key = storage.save(SOURCE_NAME, link.url, html)
+        # --- fase 2: fichas de ruta ---
+        written = 0
+        for link in route_links.values():
+            if limit is not None and summary.route_pages >= limit:
+                break
+            try:
+                html = await client.get_text(link.url)
+            except PoliteHttpError as exc:
+                summary.errors += 1
+                summary.error_messages.append(str(exc))
+                logger.warning("route failed: %s", exc)
+                continue
+            raw_key = storage.save(SOURCE_NAME, link.url, html)
+            try:
                 route = parse_route_page(html, link.url)
                 route.fill_missing(link)
-                summary.route_pages += 1
-                if conn is None:
-                    continue  # dry-run: no toca BD
-                obs = _observation_from(route, raw_key, observed_at=started_at)
+            except Exception as exc:
+                summary.errors += 1
+                summary.error_messages.append(f"parse {link.url}: {exc}")
+                logger.warning("route parse failed: %s", exc)
+                continue
+            summary.route_pages += 1
+            if engine is None or source_id is None:
+                continue  # dry-run: no toca BD
+            obs = _observation_from(route, raw_key, observed_at=started_at)
+            with engine.begin() as conn:
                 if record_observation(conn, source_id, obs):
                     written += 1
                 else:
                     summary.unchanged += 1
 
-            summary.written = written if conn is not None else None
-            if conn is not None and source_id is not None:
+        summary.written = written if engine is not None else None
+        if engine is not None and source_id is not None:
+            with engine.begin() as conn:
                 record_crawl_run(
                     conn,
                     source_id=source_id,
@@ -206,13 +211,3 @@ async def crawl_area_tree(
             engine.dispose()
 
     return summary
-
-
-class _NullContext:
-    """Context manager vacío para dry-run (sin conexión)."""
-
-    def __enter__(self) -> None:
-        return None
-
-    def __exit__(self, *exc: object) -> None:
-        return None

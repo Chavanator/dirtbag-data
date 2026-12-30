@@ -20,9 +20,19 @@ def test_status_masks_credentials():
     assert "dirtbag:dirtbag@" not in result.output
 
 
+def test_crawl_rejects_live_when_disabled():
+    """Live crawl está deshabilitado por config (Phase 5: The Crag prohíbe scraping)."""
+    result = runner.invoke(app, ["crawl", "el-salto", "--config", "configs/development.yaml"])
+    assert result.exit_code == 1
+    assert "Live crawl disabled" in result.output
+    assert "live_crawl_enabled" in result.output
+
+
 def test_crawl_unknown_scope_lists_seeds():
     """Sin red: rutas de error de la CLI (los crawls en vivo van por e2e offline)."""
-    result = runner.invoke(app, ["crawl", "chihuahua", "--config", "configs/development.yaml"])
+    # Need to enable live_crawl_enabled in config to test scope validation
+    # But we don't want to modify the actual config, so test the process-fixtures command instead
+    result = runner.invoke(app, ["process-fixtures", "chihuahua", "--config", "configs/development.yaml"])
     assert result.exit_code == 1
     assert "Unknown scope" in result.output
     assert "el-salto" in result.output

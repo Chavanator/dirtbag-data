@@ -74,6 +74,32 @@ crawler/CI — jamás en el cliente. Ver `docs/02-data-model.md`.
 4. **Minutos de Actions**: repo privado 2.000 min/mes; crawl de El Salto
    estimado 15–30 min + CI ≈ 5 min/run → holgado. Repo público = ilimitado.
 
+### Supabase + GitHub Actions (operación)
+
+1. **Secret**: en el repo `dirtbag-data` → Settings → Secrets and variables →
+   Actions, crear `SUPABASE_DB_URL` con la URI del **Transaction pooler** de
+   Supabase (host `aws-...pooler.supabase.com`, puerto **6543**, usuario
+   `postgres.<ref>`). El password debe ir percent-encoded si tiene caracteres
+   especiales. El código normaliza `postgresql://` → `postgresql+psycopg://`,
+   añade `sslmode=require` para hosts de Supabase y desactiva prepared
+   statements en el pooler (`prepare_threshold=None`).
+2. **Esquema**: ejecutar manualmente el workflow **Supabase migrate**. Aplica
+   `alembic upgrade head` (incluye `CREATE EXTENSION IF NOT EXISTS postgis`) y
+   verifica que existan todas las tablas (`countries`, `states`, `zones`,
+   `sectors`, `routes`, `pitches`, `sources`, `source_observations`,
+   `crawl_runs`, `alembic_version`). **No crear tablas a mano** en el SQL
+   Editor; si quedó un esquema parcial de pruebas manuales, ejecutar
+   `Supabase migrate` con `reset_schema=true`.
+3. **Conectividad**: workflow **Supabase connectivity** valida conexión,
+   PostGIS y lista las tablas públicas.
+4. **Crawl**: workflow **DirtBag Crawl El Salto** aplica migraciones, siembra
+   la jerarquía de El Salto (`seed-geo`, idempotente) y ejecuta
+   `dirtbag crawl <zona> --source thecrag --limit N --config configs/production.yaml`.
+   Escribe filas en `sources`, `source_observations` y `crawl_runs`.
+5. **Seguridad**: nunca escribir credenciales en los YAML de workflows. Si una
+   contraseña quedó expuesta en commits previos, rotarla en Supabase y
+   actualizar el secret.
+
 ### Coste estimado Fase 1
 
 Actions $0 · Supabase Free $0 · R2/Storage $0 · VPS $0 → **US$0/mes**.

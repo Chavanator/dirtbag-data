@@ -59,7 +59,10 @@ Página de ruta:
 
 - Las páginas de área listan solo destacados (ej.: Nebulosidad declara 18 rutas
   y lista 3) → sin login no hay inventario completo.
-- Errores por página (404/5xx) **no abortan** el crawl: se cuentan y se sigue
-  (`crawl_runs.status = 'partial'` si hubo errores).
+- Grados multigrado tipo `5.14a/b`, `7a+/b` o `V5/6` se detectan como su
+  sistema; un grado no reconocido conserva el valor original con
+  `grade_system=null` (no rompe el crawl).
+- Errores por página (404/5xx **y** errores de parseo) **no abortan** el crawl:
+  se cuentan y se sigue (`crawl_runs.status = 'partial'` si hubo errores).
 - Idempotencia: `ON CONFLICT (source_id, source_entity_id, content_hash) DO
   NOTHING` — re-crawlear sin cambios escribe 0 filas.
