@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Pooler Supabase (IPv4) — evita el error "Network is unreachable" de los runners de GitHub Actions
-      DIRTBAG_DATABASE_URL: postgresql://postgres.dogynptuumjucimkrdck:[DirtCrawl.23]@aws-2-us-east-1.pooler.supabase.com:6543/postgres
+      DIRTBAG_DATABASE_URL: postgresql://postgres.dogynptuumjucimkrdck:DirtCrawl.23@aws-2-us-east-1.pooler.supabase.com:6543/postgres
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
