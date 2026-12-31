@@ -3,7 +3,12 @@
 No hay red: todos los casos usan HTML estático de tests/fixtures/thecrag/.
 """
 
-from dirtbag_data.crawlers.thecrag.parser import parse_area_page, parse_route_page
+from dirtbag_data.crawlers.thecrag.parser import (
+    parse_area_page,
+    parse_route_page,
+    parse_topodata_links,
+)
+from dirtbag_data.models.records import RouteLink
 from dirtbag_data.normalization.grades import GradeSystem
 from tests.conftest import load_fixture
 
@@ -47,16 +52,47 @@ def test_child_areas():
     assert "/locate" not in delirios.url
 
 
-def test_leaf_area_partial_rows():
+def test_leaf_area_expands_routes_from_topodata():
     page = parse_area_page(
         load_fixture("area_9288353292.html"),
         "https://www.thecrag.com/en/climbing/mexico/el-salto/area/9288353292",
     )
-    # las páginas de área solo listan destacados (3 de 18) — lo documentamos
-    assert len(page.routes) == 3
+    # La tabla solo lista 3 destacadas, pero data-topodata contiene las 18 rutas.
+    assert len(page.routes) == 18
+    assert len({r.source_entity_id for r in page.routes}) == 18
     assert page.routes[0].source_entity_id == "9288615810"
     assert page.routes[0].grade_value == "5.11c"
+    assert any(r.source_entity_id == "9367151625" for r in page.routes)
     assert page.child_areas == []
+
+
+def test_route_page_topodata_discovers_siblings():
+    url = "https://www.thecrag.com/en/climbing/mexico/el-salto/route/11939401"
+    links = parse_topodata_links(load_fixture("route_11939401.html"), url)
+    by_id = {link.source_entity_id: link for link in links}
+    assert len(by_id) == 5
+    assert by_id["416155383"].name == "Dirty White Scorpion"
+    assert by_id["416155383"].grade_value == "5.12d"
+    assert by_id["416155383"].grade_system is GradeSystem.YDS
+    assert by_id["11939605"].name == "Echando Raíces"
+
+
+def test_child_area_tolerates_whitespace_in_link():
+    html = """
+    <div class="area" data-nid="7075179579" data-last-unarchived="1">
+      <div class="name"><a href="/en/climbing/mexico/el-salto/area/7075179579">
+        <span class="primary-node-name">La Gloria</span></a>
+      </div>
+      <div class="stats"><div class="routes">2</div></div>
+    </div>
+    """
+    page = parse_area_page(html, "https://www.thecrag.com/en/climbing/mexico/el-salto")
+    assert len(page.child_areas) == 1
+    child = page.child_areas[0]
+    assert child.source_entity_id == "7075179579"
+    assert child.name == "La Gloria"
+    assert child.route_count == 2
+    assert child.url.endswith("/area/7075179579")
 
 
 def test_area_supports_multigrade_and_unknown_grade():
@@ -111,3 +147,22 @@ def test_route_page_requires_route_id():
 
     with pytest.raises(ValueError, match="no /route/"):
         parse_route_page("<html></html>", "https://www.thecrag.com/en/climbing/mexico")
+
+
+def test_route_page_without_grade_keeps_route_and_fills_from_link():
+    url = "https://www.thecrag.com/en/climbing/mexico/el-salto/route/9424205187"
+    route = parse_route_page('<span itemprop="name">Mandragora</span>', url)
+    assert route.name == "Mandragora"
+    assert route.grade_value == ""
+    assert route.grade_system is None
+
+    link = RouteLink(
+        source_entity_id="9424205187",
+        url=url,
+        name="Mandragora",
+        grade_value="5.11a",
+        grade_system=GradeSystem.YDS,
+    )
+    route.fill_missing(link)
+    assert route.grade_value == "5.11a"
+    assert route.grade_system is GradeSystem.YDS

@@ -1,8 +1,8 @@
 # Fuente: The Crag (thecrag.com)
 
 Estado: **adaptador implementado (Phase 4)** · `src/dirtbag_data/crawlers/thecrag/`
-Crawl en vivo: pendiente de autorización explícita del usuario (slice verificado
-con fixtures + `httpx.MockTransport`, sin red).
+Crawl en vivo activo vía GitHub Actions (ver `docs/12-deployment.md`). Validado
+con fixtures + `httpx.MockTransport` y contra la web real.
 
 ## Permisos
 
@@ -11,21 +11,34 @@ con fixtures + `httpx.MockTransport`, sin red).
   Los "older" contienen URLs de **áreas**; los meses solo URLs cambiadas en el mes.
 - ToS: requieren revisión antes de producción (ver `docs/12-deployment.md`).
 - Cortesía: UA `DirtBagBot/0.1 (+https://dirtbag.vercel.app)` y rate ≥ 1.5 s
-  (config `http.rate_limit_seconds`), manejado por `crawlers/http.py`.
+  (config `http.rate_limit_seconds`; **4 s en producción** para sostener el
+  crawl completo), manejado por `crawlers/http.py`.
+- Anti-bot: ante `403`/`429` transitorios (Cloudflare) se reintenta con espera
+  larga (respeta `Retry-After`; por defecto 30–180 s con rate limit activo).
+  Validado en vivo (13 páginas a 3 s, 0 errores); el crawl completo usa 4 s.
 
-## Descubrimiento (por qué BFS de áreas)
+## Descubrimiento
 
 | Vía | Resultado |
 |---|---|
-| Páginas de área | rutas **destacadas** + enlaces a sub-áreas (grafo completo) |
-| `/routes/at/...`, `with-grade/...` | 302 → `/home` (listado completo requiere login) |
+| Páginas de área | filas destacadas + `data-topodata` (rutas del topo) + sub-áreas (grafo completo) |
+| Páginas de ruta | ficha + `data-topodata` (rutas hermanas del mismo topo) |
+| `/routes/at/...`, `with-grade/...` | bloqueado (login/Cloudflare) |
 | `/directory` | 403/503 |
-| Sitemaps | sin cobertura de rutas de El Salto en meses recientes |
+| Sitemaps | `older` solo trae áreas; los meses solo páginas cambiadas (sin inventario de rutas) |
 
 Estrategia adoptada: **BFS por el árbol de áreas** desde un seed
 (`configs/*.yaml → crawlers.sources.thecrag.seeds`). Cada página de área aporta
-sus filas destacadas y sus hijos; las fichas de ruta se bajan por separado.
-Cobertura: lo que el árbol expone sin sesión (parcial pero educado y sin cuenta).
+sus filas destacadas, las rutas dibujadas en sus topografías embebidas
+(`data-topodata`, JSON público) y sus hijos; cada ficha de ruta puede añadir
+rutas hermanas de su topo. Las rutas se filtran al prefijo de la zona del seed
+para no salir de El Salto.
+
+Cobertura: todo lo que el árbol de áreas y los topos exponen sin sesión. El
+Salto declara ~605 rutas en 12 sub-áreas principales (dic 2026); el crawl
+completo (`--limit 0`, por defecto en el workflow) recorre todo el árbol. Las
+rutas que no aparecen ni en tablas ni en topos públicos siguen requiriendo
+sesión/guía y quedan fuera por diseño.
 
 ## URLs
 
@@ -43,7 +56,11 @@ Página de área:
 - El `title` trae entidades **dobles** (`&amp;nbsp;`, `&amp;#8250;`) → desescapar
   dos veces, partir por `›` (U+203A) → `area_path`.
 - Hijos: `<div class="area" data-nid="<id>">` → nombre en
-  `span.primary-node-name`, conteo en `div.routes`.
+  `span.primary-node-name`, conteo en `div.routes` (tolerando espacios/saltos
+  dentro del `<a>`).
+- Topos: `data-topodata='[{...}]'` → JSON con `id`, `name`, `grade`, `style`,
+  `url` de cada ruta del topo (público, sin login). Se añade a las filas de la
+  tabla sin duplicar `id`.
 
 Página de ruta:
 
@@ -57,8 +74,12 @@ Página de ruta:
 
 ## Limitaciones conocidas
 
-- Las páginas de área listan solo destacados (ej.: Nebulosidad declara 18 rutas
-  y lista 3) → sin login no hay inventario completo.
+- Las tablas de área listan solo destacados (ej.: Nebulosidad declara 18 rutas
+  y lista 3), pero `data-topodata` suele recuperar el resto del topo; sin login
+  puede quedar alguna ruta no expuesta en tablas/topos.
+- Las fichas sin grado visible (p. ej. proyectos) no se descartan: se guarda
+  `grade_value` vacío y, si el enlace de área/topo traía grado, se completa
+  desde ahí. El valor original nunca se modifica ni se convierte a adivinar.
 - Grados multigrado tipo `5.14a/b`, `7a+/b` o `V5/6` se detectan como su
   sistema; un grado no reconocido conserva el valor original con
   `grade_system=null` (no rompe el crawl).

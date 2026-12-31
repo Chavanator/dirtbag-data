@@ -54,6 +54,8 @@ class ParsedRoute(BaseModel):
 
     def fill_missing(self, link: RouteLink) -> None:
         """Completa huecos de la ficha con los datos de la fila del área."""
+        if not self.grade_value:
+            self.grade_value = link.grade_value
         if self.grade_system is None:
             self.grade_system = link.grade_system
         if not self.discipline:

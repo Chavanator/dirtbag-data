@@ -47,6 +47,23 @@ async def test_4xx_fails_fast_without_retry():
         await client.aclose()
 
 
+async def test_403_throttle_retries_then_succeeds():
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] < 2:
+            return httpx.Response(403)
+        return httpx.Response(200, text="ok")
+
+    client = _client(handler)
+    try:
+        assert await client.get_text("https://example.test/area") == "ok"
+        assert calls["n"] == 2  # 403 transitorio se reintenta
+    finally:
+        await client.aclose()
+
+
 async def test_5xx_retries_then_succeeds():
     calls = {"n": 0}
 

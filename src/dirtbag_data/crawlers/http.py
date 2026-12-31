@@ -3,7 +3,8 @@
 - rate limiting configurable entre peticiones
 - User-Agent identificable (DIRTBAG_HTTP_USER_AGENT)
 - timeouts + reintentos con backoff ante errores de red/5xx
-- los 4xx NO se reintentalan (un 404/403 es definitivo)
+- 403/429 (reto anti-bot temporal / throttling) se reintentan con espera larga
+- el resto de 4xx NO se reintenta (un 404 es definitivo)
 """
 
 from __future__ import annotations
@@ -67,21 +68,45 @@ class PoliteClient:
             await asyncio.sleep(wait)
         self._last_request = asyncio.get_event_loop().time()
 
+    async def _wait_before_retry(
+        self, attempt: int, *, throttled: bool = False, response: httpx.Response | None = None
+    ) -> None:
+        if self.rate_limit_seconds <= 0:
+            return
+        if throttled:
+            retry_after = response.headers.get("Retry-After") if response is not None else None
+            if retry_after and retry_after.strip().isdigit():
+                delay = min(float(retry_after), 300.0)
+            else:
+                # 403 de Cloudflare / 429: espera más larga que un 5xx normal.
+                delay = min(max(self.rate_limit_seconds * 15 * (2 ** (attempt - 1)), 30.0), 180.0)
+        else:
+            delay = min(self.rate_limit_seconds * (2 ** (attempt - 1)), 30.0)
+        if delay > 0:
+            await asyncio.sleep(delay)
+
     async def get_text(self, url: str) -> str:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
-            if attempt:
-                backoff = min(self.rate_limit_seconds * (2 ** (attempt - 1)), 30.0)
-                if backoff > 0:
-                    await asyncio.sleep(backoff)
             await self._throttle()
             try:
                 response = await self._client.get(url)
             except httpx.TransportError as exc:  # red / timeout → reintentar
                 last_error = exc
+                if attempt < self.max_retries:
+                    await self._wait_before_retry(attempt + 1)
                 continue
             if response.status_code >= 500:  # servidor caído → reintentar
                 last_error = PoliteHttpError(f"HTTP {response.status_code} for {url}")
+                if attempt < self.max_retries:
+                    await self._wait_before_retry(attempt + 1)
+                continue
+            if response.status_code in (403, 429):  # throttling / reto anti-bot temporal
+                last_error = PoliteHttpError(f"HTTP {response.status_code} for {url}")
+                if attempt < self.max_retries:
+                    await self._wait_before_retry(
+                        attempt + 1, throttled=True, response=response
+                    )
                 continue
             if response.status_code >= 400:  # 4xx → definitivo, sin reintento
                 raise PoliteHttpError(f"HTTP {response.status_code} for {url}")

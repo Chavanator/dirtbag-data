@@ -50,3 +50,35 @@ def test_crawl_rejects_unknown_source():
 def test_missing_config_fails():
     result = runner.invoke(app, ["status", "--config", "missing.yaml"])
     assert result.exit_code == 1
+
+
+def test_crawl_limit_zero_means_unlimited(monkeypatch):
+    from types import SimpleNamespace
+
+    import dirtbag_data.cli.main as cli_main
+    import dirtbag_data.crawlers.thecrag.crawler as crawler_mod
+    from dirtbag_data.config import load_settings
+
+    settings = load_settings("configs/development.yaml")
+    settings.crawlers.sources["thecrag"].live_crawl_enabled = True
+    monkeypatch.setattr(cli_main, "_settings", lambda config: settings)
+
+    captured = {}
+
+    async def fake_crawl(settings, seed_url, *, limit=None, dry_run=False):
+        captured["limit"] = limit
+        return SimpleNamespace(
+            scope=seed_url,
+            areas=0,
+            route_links=0,
+            route_pages=0,
+            written=None,
+            unchanged=0,
+            errors=0,
+            error_messages=[],
+        )
+
+    monkeypatch.setattr(crawler_mod, "crawl_area_tree", fake_crawl)
+    result = runner.invoke(app, ["crawl", "el-salto", "--limit", "0"])
+    assert result.exit_code == 0
+    assert captured["limit"] is None

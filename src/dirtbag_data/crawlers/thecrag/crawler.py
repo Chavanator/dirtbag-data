@@ -15,12 +15,17 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 import httpx
 
 from dirtbag_data.config.loader import Settings
 from dirtbag_data.crawlers.http import PoliteClient, PoliteHttpError
-from dirtbag_data.crawlers.thecrag.parser import parse_area_page, parse_route_page
+from dirtbag_data.crawlers.thecrag.parser import (
+    parse_area_page,
+    parse_route_page,
+    parse_topodata_links,
+)
 from dirtbag_data.models.records import ParsedRoute, RouteLink
 from dirtbag_data.pipeline.change_detection import content_hash
 from dirtbag_data.storage.db import create_db_engine
@@ -58,6 +63,13 @@ class CrawlSummary:
             "unchanged": self.unchanged,
             "errors": self.errors,
         }
+
+
+def _within_scope(seed_url: str, candidate_url: str) -> bool:
+    """Evita seguir rutas de otras zonas enlazadas desde los topos."""
+    seed_path = urlparse(seed_url).path.rstrip("/")
+    candidate_path = urlparse(candidate_url).path
+    return not seed_path or candidate_path.startswith(seed_path + "/")
 
 
 def _observation_from(route: ParsedRoute, raw_key: str, observed_at: datetime) -> ObservationInput:
@@ -151,17 +163,32 @@ async def crawl_area_tree(
                 if child.url not in visited_areas:
                     area_queue.append(child.url)
             for link in page.routes:
+                if not _within_scope(seed_url, link.url):
+                    continue
                 route_links.setdefault(link.source_entity_id, link)
+            logger.info(
+                "area %d ok: %d children, %d routes, %d unique route links (queue=%d) %s",
+                summary.areas,
+                len(page.child_areas),
+                len(page.routes),
+                len(route_links),
+                len(area_queue),
+                area_url,
+            )
             if limit is not None and len(route_links) >= limit:
                 break
 
-        summary.route_links = len(route_links)
-
         # --- fase 2: fichas de ruta ---
+        route_queue: deque[RouteLink] = deque(route_links.values())
+        processed_route_ids: set[str] = set()
         written = 0
-        for link in route_links.values():
+        while route_queue:
             if limit is not None and summary.route_pages >= limit:
                 break
+            link = route_queue.popleft()
+            if link.source_entity_id in processed_route_ids:
+                continue
+            processed_route_ids.add(link.source_entity_id)
             try:
                 html = await client.get_text(link.url)
             except PoliteHttpError as exc:
@@ -179,15 +206,30 @@ async def crawl_area_tree(
                 logger.warning("route parse failed: %s", exc)
                 continue
             summary.route_pages += 1
-            if engine is None or source_id is None:
-                continue  # dry-run: no toca BD
-            obs = _observation_from(route, raw_key, observed_at=started_at)
-            with engine.begin() as conn:
-                if record_observation(conn, source_id, obs):
-                    written += 1
-                else:
-                    summary.unchanged += 1
+            if engine is not None and source_id is not None:
+                obs = _observation_from(route, raw_key, observed_at=started_at)
+                with engine.begin() as conn:
+                    if record_observation(conn, source_id, obs):
+                        written += 1
+                    else:
+                        summary.unchanged += 1
+            if summary.route_pages % 25 == 0:
+                logger.info(
+                    "routes: %d processed, %d unique links, %d errors",
+                    summary.route_pages,
+                    len(route_links),
+                    summary.errors,
+                )
+            # Los topos de la ficha pueden enlazar rutas hermanas aún no vistas.
+            for extra in parse_topodata_links(html, link.url):
+                if extra.source_entity_id in route_links:
+                    continue
+                if not _within_scope(seed_url, extra.url):
+                    continue
+                route_links[extra.source_entity_id] = extra
+                route_queue.append(extra)
 
+        summary.route_links = len(route_links)
         summary.written = written if engine is not None else None
         if engine is not None and source_id is not None:
             with engine.begin() as conn:

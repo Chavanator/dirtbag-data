@@ -24,6 +24,7 @@ hay que desescapar DOS veces y partir por el separador U+203A.
 from __future__ import annotations
 
 import html as H
+import json
 import re
 from urllib.parse import urljoin
 
@@ -41,9 +42,12 @@ _TD_S_RE = re.compile(r'<td class="s([^"]*)"')
 _AREA_START = '<div class="area" data-nid="'
 _AREA_NID_RE = re.compile(r'<div class="area" data-nid="(\d+)"')
 _AREA_NAME_RE = re.compile(
-    r'<div class="name"><a href="([^"]+)"><span class="primary-node-name">([^<]+)</span>'
+    r'<div class="name">\s*<a href="([^"]+)">\s*'
+    r'<span class="primary-node-name">([^<]+)</span>',
+    re.S,
 )
 _AREA_ROUTES_RE = re.compile(r'<div class="routes">(\d+)</div>')
+_TOPODATA_RE = re.compile(r"data-topodata=(['\"])(.*?)\1", re.S)
 
 _NAME_RE = re.compile(r'<span itemprop="name">([^<]+)</span>')
 _TITLE_RE = re.compile(r"<title>([^<]+)</title>")
@@ -85,6 +89,56 @@ def _clean_text(fragment: str) -> str:
     return " ".join(H.unescape(without_tags).split())
 
 
+def _normalize_discipline(raw: object) -> str | None:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return None
+    if value in {"boulder", "bouldering"}:
+        return "bouldering"
+    return value
+
+
+def parse_topodata_links(html: str, url: str) -> list[RouteLink]:
+    """Extrae rutas de los topográficos embebidos (``data-topodata``).
+
+    Las páginas de área y de ruta incluyen en el HTML público un JSON con las
+    rutas dibujadas en cada topo (id, nombre, grado, estilo y URL). No requiere
+    sesión y amplía el descubrimiento más allá de las filas destacadas.
+    """
+    links: dict[str, RouteLink] = {}
+    for _, raw_attr in _TOPODATA_RE.findall(html):
+        try:
+            items = json.loads(H.unescape(raw_attr))
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or item.get("type") != "route":
+                continue
+            route_id = str(item.get("id") or "").strip()
+            href = str(item.get("url") or "").strip()
+            if not route_id or not href or not _ROUTE_ID_RE.search(href):
+                continue
+            name = _clean_text(str(item.get("name") or ""))
+            if not name:
+                continue
+            grade_value = str(item.get("grade") or "").strip()
+            discipline = _normalize_discipline(item.get("style"))
+            links.setdefault(
+                route_id,
+                RouteLink(
+                    source_entity_id=route_id,
+                    url=urljoin(url, href),
+                    name=name,
+                    grade_value=grade_value,
+                    grade_system=detect_system(grade_value, discipline),
+                    discipline=discipline,
+                ),
+            )
+    return list(links.values())
+
+
 def parse_area_page(html: str, url: str) -> AreaPage:
     """Extrae rutas destacadas y sub-áreas de una página de área."""
     routes: list[RouteLink] = []
@@ -111,7 +165,7 @@ def parse_area_page(html: str, url: str) -> AreaPage:
         if disc_m:
             classes = disc_m.group(1).split()
             classes = [c for c in classes if c != "s" and c not in _BAND_CELLS]
-            discipline = classes[0] if classes else None
+            discipline = _normalize_discipline(classes[0]) if classes else None
         name = _clean_text(inner)
         if not name:
             continue
@@ -126,6 +180,12 @@ def parse_area_page(html: str, url: str) -> AreaPage:
                 area_path=area_path,
             )
         )
+
+    seen_route_ids = {route.source_entity_id for route in routes}
+    for link in parse_topodata_links(html, url):
+        if link.source_entity_id not in seen_route_ids:
+            routes.append(link)
+            seen_route_ids.add(link.source_entity_id)
 
     children: list[ChildArea] = []
     parts = html.split(_AREA_START)
@@ -171,15 +231,16 @@ def parse_route_page(html: str, url: str) -> ParsedRoute:
         name = stripped.split(",", 1)[0].strip()
 
     grade_m = _GRADE_RE.search(html)
-    if not grade_m:
-        raise ValueError(f"no grade found: {url}")
-    hint, grade_raw = grade_m.groups()
-    grade_value = grade_raw.strip()
-    system: GradeSystem | None
-    if hint:
-        system = _US_GRADE_HINTS.get(hint.strip().upper()) or detect_system(grade_value)
-    else:
-        system = detect_system(grade_value)
+    grade_value = ""
+    system: GradeSystem | None = None
+    if grade_m:
+        hint, grade_raw = grade_m.groups()
+        grade_value = grade_raw.strip()
+        if hint:
+            system = _US_GRADE_HINTS.get(hint.strip().upper()) or detect_system(grade_value)
+        else:
+            system = detect_system(grade_value)
+    # Sin grado en la ficha se conserva la ruta (el valor puede venir del área).
 
     length_raw_m = _LENGTH_RE.search(html)
     length_raw = length_raw_m.group(1).strip() if length_raw_m else None

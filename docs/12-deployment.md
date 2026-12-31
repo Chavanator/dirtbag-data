@@ -95,7 +95,10 @@ crawler/CI — jamás en el cliente. Ver `docs/02-data-model.md`.
 4. **Crawl**: workflow **DirtBag Crawl El Salto** aplica migraciones, siembra
    la jerarquía de El Salto (`seed-geo`, idempotente) y ejecuta
    `dirtbag crawl <zona> --source thecrag --limit N --config configs/production.yaml`.
-   Escribe filas en `sources`, `source_observations` y `crawl_runs`.
+   El input `limit` por defecto es **`0` = todas** (recorre todo el árbol de
+   áreas y topodata público; rate limit 4 s en producción y timeout del job de
+   180 min). Escribe filas en `sources`, `source_observations` y `crawl_runs`;
+   los logs del step muestran progreso (áreas, rutas cada 25 fichas).
 5. **Seguridad**: nunca escribir credenciales en los YAML de workflows. Si una
    contraseña quedó expuesta en commits previos, rotarla en Supabase y
    actualizar el secret.

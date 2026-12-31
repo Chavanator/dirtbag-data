@@ -48,7 +48,8 @@ async def test_dry_run_walks_root_and_collects_links():
         rate_limit_seconds=0.0,
     )
     assert summary.areas == 1
-    assert summary.route_links == 18  # destacadas del root
+    # 18 destacadas del root + 4 rutas hermanas nuevas desde data-topodata
+    assert summary.route_links == 22
     assert summary.route_pages == 3  # limit respetado
     assert summary.written is None  # dry-run no toca BD
     assert summary.errors == 0
@@ -69,7 +70,8 @@ async def test_bfs_counts_missing_children_as_errors_not_failures():
     assert summary.areas == 3
     assert summary.errors == 13  # 10 hijos root sin fixture + 3 de Los Delirios
     assert summary.route_pages == summary.route_links  # todo lo posible, sin aborto
-    assert summary.route_links == 21  # 18 root + 1 Los Delirios + 3 Nebulosidad (dedupe)
+    # 18 root + 1 Los Delirios + 18 Nebulosidad + 4 topodata de ficha (dedupe) = 40
+    assert summary.route_links == 40
     assert len(summary.error_messages) == summary.errors
 
 

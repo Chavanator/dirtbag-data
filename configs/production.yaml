@@ -10,7 +10,9 @@ storage:
 http:
   timeout: 20
   max_retries: 3
-  rate_limit_seconds: 2.0
+  # 4 s ≈ 15 req/min: sostiene el crawl completo (~600-800 páginas) sin
+  # disparar el reto anti-bot de Cloudflare; ver docs/sources/thecrag.md.
+  rate_limit_seconds: 4.0
   user_agent: "DirtBagBot/0.1 (+https://dirtbag.vercel.app)"
 
 crawlers:

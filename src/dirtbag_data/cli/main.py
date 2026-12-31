@@ -65,7 +65,7 @@ def crawl(
     ),
     source: str = typer.Option("thecrag", "--source", help="Source adapter name"),
     limit: int | None = typer.Option(
-        None, "--limit", help="Max route pages to fetch in this run"
+        None, "--limit", help="Max route pages to fetch in this run (0 = todas)"
     ),
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Fetch + parse but write nothing to the database"
@@ -74,8 +74,13 @@ def crawl(
 ) -> None:
     """Crawl an area tree from a seed and store source observations (LIVE)."""
     import asyncio
+    import logging
 
     settings = _settings(config)
+    logging.basicConfig(
+        level=settings.logging.level,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     if source != "thecrag":
         console.print(f"[red]Adapter not available:[/red] {source} (only 'thecrag')")
         raise typer.Exit(code=1)
@@ -102,8 +107,9 @@ def crawl(
 
     from dirtbag_data.crawlers.thecrag.crawler import crawl_area_tree
 
+    effective_limit = limit if limit is not None and limit > 0 else None
     summary = asyncio.run(
-        crawl_area_tree(settings, seed_url, limit=limit, dry_run=dry_run)
+        crawl_area_tree(settings, seed_url, limit=effective_limit, dry_run=dry_run)
     )
     console.print(f"[bold]crawl[/bold] {summary.scope}{' (dry-run)' if dry_run else ''}")
     console.print(

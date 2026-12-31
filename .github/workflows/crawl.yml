@@ -24,9 +24,9 @@ on:
         default: 'el-salto'
         type: string
       limit:
-        description: 'Límite de rutas a procesar'
+        description: 'Límite de rutas a procesar (0 = todas)'
         required: false
-        default: '50'
+        default: '0'
         type: string
 
 permissions:
@@ -39,7 +39,7 @@ concurrency:
 jobs:
   crawl:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 180
     env:
       DIRTBAG_DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
@@ -72,10 +72,10 @@ jobs:
         env:
           CRAWL_SOURCE: ${{ inputs.source }}
           CRAWL_ZONE: ${{ inputs.zone }}
-          CRAWL_LIMIT: ${{ inputs.limit || '50' }}
+          CRAWL_LIMIT: ${{ inputs.limit || '0' }}
         run: |
           if ! [[ "$CRAWL_LIMIT" =~ ^[0-9]+$ ]]; then
-            echo "::error::limit debe ser un número entero positivo"
+            echo "::error::limit debe ser un número entero >= 0 (0 = todas)"
             exit 1
           fi
           echo "🛰 Iniciando crawl de ${CRAWL_ZONE} desde ${CRAWL_SOURCE} con límite ${CRAWL_LIMIT}"
